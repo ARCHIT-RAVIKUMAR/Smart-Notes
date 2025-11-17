@@ -71,7 +71,7 @@
   <header>
     <div class="title">🔖 Smart Notes Pro</div>
     <div class="actions">
-      <button id="themeToggle">Toggle theme</button>
+      <button id="themeToggle">🌙</button>
       <button id="downloadTxt">Download .txt</button>
       <button id="downloadJson">Download .json</button>
     </div>
@@ -348,10 +348,25 @@
     });
     document.getElementById('saveBtn').addEventListener('click', addOrUpdateNote);
 
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      const body = document.body;
-      body.classList.toggle('light');
-    });
+    const btn = document.getElementById('themeToggle');
+const body = document.body;
+
+function updateThemeIcon() {
+  if (body.classList.contains('light')) {
+    btn.textContent = '🌙'; 
+  } else {
+    btn.textContent = '☀️'; 
+  }
+}
+
+btn.addEventListener('click', () => {
+  body.classList.toggle('light');
+  updateThemeIcon();
+});
+
+
+updateThemeIcon();
+
 
     document.getElementById('enableMarkdown').addEventListener('change', (e) => {
       const preview = document.getElementById('mdPreview');
