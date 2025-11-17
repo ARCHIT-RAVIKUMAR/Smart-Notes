@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Smart Notes Pro</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #151822;
+      --text: #e6e6e6;
+      --muted: #93a0b5;
+      --accent: #5cc9f5;
+      --pin: #ffd166;
+      --danger: #ff6b6b;
+    }
+    .light {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0b1220;
+      --muted: #556276;
+      --accent: #1b7bd7;
+      --pin: #b8860b;
+      --danger: #b00020;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+    }
+    header {
+      display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .title { font-weight: 700; letter-spacing: 0.2px; }
+    .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    input, select, button, textarea {
+      background: var(--card); color: var(--text); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px;
+    }
+    input::placeholder, textarea::placeholder { color: var(--muted); }
+    button { cursor: pointer; }
+    .accent { background: var(--accent); color: #06121f; border: none; }
+    .danger { background: var(--danger); color: #fff; border: none; }
+    .pin { background: var(--pin); color: #1a1a1a; border: none; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 16px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--card); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; position: relative;
+    }
+    .card .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .badge { font-size: 12px; color: var(--muted); border: 1px dashed rgba(255,255,255,0.12); padding: 4px 8px; border-radius: 8px; }
+    .meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+    .card .content { line-height: 1.5; white-space: pre-wrap; }
+    .highlight { background: rgba(255, 223, 93, 0.35); padding: 0 2px; border-radius: 4px; }
+    .topbar { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; padding: 10px 16px; }
+    .editor {
+      display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px 16px; background: transparent;
+    }
+    .editor textarea { min-height: 120px; resize: vertical; }
+    .subtle { color: var(--muted); font-size: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .right { margin-left: auto; display: flex; gap: 8px; }
+    .pin-tag { position: absolute; top: 10px; right: 10px; font-size: 12px; background: var(--pin); color: #1a1a1a; padding: 4px 8px; border-radius: 8px; }
+    .md-preview { border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 8px; margin-top: 4px; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body class="light">
+  <header>
+    <div class="title">🔖 Smart Notes Pro</div>
+    <div class="actions">
+      <button id="themeToggle">Toggle theme</button>
+      <button id="downloadTxt">Download .txt</button>
+      <button id="downloadJson">Download .json</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="topbar">
+      <input id="titleInput" placeholder="Note title" />
+      <select id="sortSelect">
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+      </select>
+      <input id="searchInput" placeholder="Search notes..." />
+      <button id="saveBtn" class="accent">Add note</button>
+    </div>
+
+    <div class="editor">
+      <textarea id="contentInput" placeholder="Write your note here. Supports simple Markdown (*bold*, _italic_, # headings)."></textarea>
+      <div class="row">
+        <label class="subtle"><input type="checkbox" id="enableMarkdown" /> Render Markdown preview</label>
+      </div>
+      <div id="mdPreview" class="md-preview subtle" style="display:none;"></div>
+    </div>
+
+    <div id="notesGrid" class="grid"></div>
+    <div id="emptyState" class="empty" style="display:none;">No notes yet. Add your first note above.</div>
+  </div>
+
+  <script>
+    
+    const STORAGE_KEY = 'smart-notes';
+    let notes = loadNotes();
+    let editingId = null; 
+    let searchQuery = '';
+    let sortMode = 'newest';
+
+    function loadNotes() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch { return []; }
+    }
+    function saveNotes() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+    }
+
+    
+    const uid = () => Math.random().toString(36).slice(2, 10);
+    const now = () => new Date().toISOString();
+    const sanitize = (s) => s.replace(/[<>&]/g, (c) => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+    const nl2br = (s) => s.replace(/\n/g, '<br/>');
+
+    
+    function mdToHtml(text) {
+      let t = sanitize(text);
+      t = t.replace(/^###### (.*)$/gm, '<h6>$1</h6>')
+           .replace(/^##### (.*)$/gm, '<h5>$1</h5>')
+           .replace(/^#### (.*)$/gm, '<h4>$1</h4>')
+           .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+           .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+           .replace(/^# (.*)$/gm, '<h1>$1</h1>');
+      t = t.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+           .replace(/\*(.*?)\*/g, '<em>$1</em>')
+           .replace(/`([^`]+)`/g, '<code>$1</code>');
+      return t.split('\n\n').map(p => `<p>${p}</p>`).join('');
+    }
+
+    
+    function autoAnalyze(title, content) {
+      const text = (title + ' ' + content).toLowerCase();
+      const words = text.match(/\b[a-z0-9]{3,}\b/g) || [];
+      const freq = {};
+      words.forEach(w => freq[w] = (freq[w] || 0) + 1);
+      const top = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([w])=>w);
+      const summary = content.length > 140
+        ? sanitize(content.slice(0,120)) + '…'
+        : sanitize(content);
+      const mood = /todo|task|fix|bug|deadline/.test(text) ? 'productive'
+                 : /happy|win|yay|love|great/.test(text) ? 'positive'
+                 : /sad|fail|tired|stress|ugh/.test(text) ? 'reflective'
+                 : 'neutral';
+      const tags = Array.from(new Set(top));
+      return { summary, tags, mood };
+    }
+
+    
+    function highlight(text, query) {
+      if (!query) return sanitize(text);
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(escaped, 'gi');
+      return sanitize(text).replace(re, (m) => `<span class="highlight">${m}</span>`);
+    }
+
+   
+    function render() {
+      const grid = document.getElementById('notesGrid');
+      const empty = document.getElementById('emptyState');
+      const q = searchQuery.trim().toLowerCase();
+
+      let list = [...notes];
+      
+      list.sort((a,b) => {
+        if (a.pinned && !b.pinned) return -1;
+        if (!a.pinned && b.pinned) return 1;
+        return sortMode === 'newest'
+          ? new Date(b.createdAt) - new Date(a.createdAt)
+          : new Date(a.createdAt) - new Date(b.createdAt);
+      });
+
+ 
+      if (q) {
+        list = list.filter(n =>
+          (n.title || '').toLowerCase().includes(q) ||
+          (n.content || '').toLowerCase().includes(q) ||
+          (n.tags || []).some(t => t.toLowerCase().includes(q)) ||
+          (n.mood || '').toLowerCase().includes(q)
+        );
+      }
+
+      grid.innerHTML = '';
+      if (list.length === 0) {
+        empty.style.display = 'block';
+        return;
+      } else {
+        empty.style.display = 'none';
+      }
+
+      list.forEach(n => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        if (n.pinned) {
+          const p = document.createElement('div');
+          p.className = 'pin-tag';
+          p.textContent = 'Pinned';
+          card.appendChild(p);
+        }
+
+        const title = document.createElement('div');
+        title.innerHTML = `<strong>${highlight(n.title || 'Untitled', q)}</strong>`;
+        card.appendChild(title);
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const when = new Date(n.createdAt);
+        meta.innerHTML = `
+          <span>${when.toLocaleString()}</span>
+          <span>• Mood: ${n.mood}</span>
+        `;
+        card.appendChild(meta);
+
+        const badges = document.createElement('div');
+        badges.className = 'badges';
+        (n.tags || []).forEach(t => {
+          const b = document.createElement('span');
+          b.className = 'badge';
+          b.innerHTML = highlight(t, q);
+          badges.appendChild(b);
+        });
+        card.appendChild(badges);
+
+        const content = document.createElement('div');
+        content.className = 'content';
+        const showMd = n.renderMarkdown;
+        const raw = n.content || '';
+        if (showMd) {
+          
+          content.innerHTML = mdToHtml(raw).replace(new RegExp(q ? q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '', 'gi'), m => `<span class="highlight">${m}</span>`);
+        } else {
+          content.innerHTML = nl2br(highlight(raw, q));
+        }
+        card.appendChild(content);
+
+        const row = document.createElement('div');
+        row.className = 'row';
+        const editBtn = document.createElement('button'); editBtn.textContent = 'Edit';
+        editBtn.onclick = () => startEdit(n.id);
+        const delBtn = document.createElement('button'); delBtn.textContent = 'Delete'; delBtn.className = 'danger';
+        delBtn.onclick = () => deleteNote(n.id);
+        const pinBtn = document.createElement('button'); pinBtn.textContent = n.pinned ? 'Unpin' : 'Pin'; pinBtn.className = 'pin';
+        pinBtn.onclick = () => togglePin(n.id);
+        row.appendChild(editBtn); row.appendChild(pinBtn); row.appendChild(delBtn);
+        card.appendChild(row);
+
+        grid.appendChild(card);
+      });
+    }
+
+  
+    function addOrUpdateNote() {
+      const title = document.getElementById('titleInput').value.trim();
+      const content = document.getElementById('contentInput').value.trim();
+      const renderMarkdown = document.getElementById('enableMarkdown').checked;
+      if (!content && !title) return;
+
+      if (editingId) {
+        const idx = notes.findIndex(n => n.id === editingId);
+        if (idx !== -1) {
+          const smart = autoAnalyze(title, content);
+          notes[idx] = {
+            ...notes[idx],
+            title, content,
+            summary: smart.summary,
+            tags: smart.tags,
+            mood: smart.mood,
+            renderMarkdown,
+            updatedAt: now()
+          };
+        }
+        editingId = null;
+        document.getElementById('saveBtn').textContent = 'Add note';
+      } else {
+        const smart = autoAnalyze(title, content);
+        notes.unshift({
+          id: uid(),
+          title,
+          content,
+          summary: smart.summary,
+          tags: smart.tags,
+          mood: smart.mood,
+          pinned: false,
+          renderMarkdown,
+          createdAt: now(),
+          updatedAt: null
+        });
+      }
+      saveNotes();
+      clearEditor();
+      render();
+    }
+
+    function startEdit(id) {
+      const n = notes.find(x => x.id === id);
+      if (!n) return;
+      document.getElementById('titleInput').value = n.title || '';
+      document.getElementById('contentInput').value = n.content || '';
+      document.getElementById('enableMarkdown').checked = !!n.renderMarkdown;
+      document.getElementById('mdPreview').style.display = n.renderMarkdown ? 'block' : 'none';
+      document.getElementById('mdPreview').innerHTML = mdToHtml(n.content || '');
+      document.getElementById('saveBtn').textContent = 'Update note';
+      editingId = id;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function deleteNote(id) {
+      notes = notes.filter(n => n.id !== id);
+      saveNotes();
+      render();
+    }
+
+    function togglePin(id) {
+      const n = notes.find(x => x.id === id);
+      if (!n) return;
+      n.pinned = !n.pinned;
+      saveNotes();
+      render();
+    }
+
+    function clearEditor() {
+      document.getElementById('titleInput').value = '';
+      document.getElementById('contentInput').value = '';
+      document.getElementById('enableMarkdown').checked = false;
+      document.getElementById('mdPreview').style.display = 'none';
+      document.getElementById('mdPreview').innerHTML = '';
+    }
+
+   
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      searchQuery = e.target.value || '';
+      render();
+    });
+    document.getElementById('sortSelect').addEventListener('change', (e) => {
+      sortMode = e.target.value;
+      render();
+    });
+    document.getElementById('saveBtn').addEventListener('click', addOrUpdateNote);
+
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const body = document.body;
+      body.classList.toggle('light');
+    });
+
+    document.getElementById('enableMarkdown').addEventListener('change', (e) => {
+      const preview = document.getElementById('mdPreview');
+      if (e.target.checked) {
+        preview.style.display = 'block';
+        preview.innerHTML = mdToHtml(document.getElementById('contentInput').value);
+      } else {
+        preview.style.display = 'none';
+        preview.innerHTML = '';
+      }
+    });
+    document.getElementById('contentInput').addEventListener('input', () => {
+      if (document.getElementById('enableMarkdown').checked) {
+        document.getElementById('mdPreview').innerHTML = mdToHtml(document.getElementById('contentInput').value);
+      }
+    });
+
+    function download(filename, text) {
+      const a = document.createElement('a');
+      a.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(text));
+      a.setAttribute('download', filename);
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+    document.getElementById('downloadTxt').addEventListener('click', () => {
+      const content = notes.map(n => `# ${n.title || 'Untitled'}\n${n.content}\n\n---\nTags: ${n.tags?.join(', ') || ''}\nMood: ${n.mood}\nCreated: ${n.createdAt}\n`).join('\n\n');
+      download('notes.txt', content);
+    });
+    document.getElementById('downloadJson').addEventListener('click', () => {
+      download('notes.json', JSON.stringify(notes, null, 2));
+    });
+
+
+    render();
+  </script>
+</body>
+</html>
