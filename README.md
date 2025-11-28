@@ -36,6 +36,7 @@ It’s built using **HTML, CSS, and JavaScript** and deployed via **GitHub Pages
 2. Navigate into the project folder:
    ```bash
    cd Smart-Notes
-3. View the live version via GitHub Pages: 👉 Smart Notes Live
+3. View the live version via GitHub Pages: 👉👉[Smart Notes Live](https://archit-ravikumar.github.io/Smart-Notes/)
+
 
 
